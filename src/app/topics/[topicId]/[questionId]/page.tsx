@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -16,8 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { motion, AnimatePresence } from "framer-motion";
-import ReactMarkdown from "react-markdown";
-import rehypeRaw from "rehype-raw";
+import { MarkdownContent } from "@/components/questions/MarkdownContent";
 import { toast } from "sonner";
 import { VoiceRecorder } from "@/components/voice/VoiceRecorder";
 import { VoicePlayer } from "@/components/voice/VoicePlayer";
@@ -47,16 +46,24 @@ export default function QuestionPracticePage({
   const tts = useSpeechSynthesis();
 
   // Sync voice transcript to answer text
+  // During recording: show Web Speech API results in real-time
+  // After recording: Whisper result replaces everything
+  const prevProcessingRef = useRef(false);
+
   useEffect(() => {
-    if (voice.transcript) {
-      setAnswerText((prev) => {
-        const base = prev ? prev + "\n" : "";
-        return base + voice.transcript;
-      });
-      voice.resetTranscript();
+    // When processing just completed (Whisper result arrived), replace answer
+    if (prevProcessingRef.current && !voice.isProcessing && voice.transcript) {
+      setAnswerText(voice.transcript);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voice.transcript]);
+    prevProcessingRef.current = voice.isProcessing;
+  }, [voice.isProcessing, voice.transcript]);
+
+  // During recording, keep answerText in sync with accumulated transcript
+  useEffect(() => {
+    if (voice.isListening && (voice.transcript || voice.interimTranscript)) {
+      setAnswerText(voice.transcript + voice.interimTranscript);
+    }
+  }, [voice.isListening, voice.transcript, voice.interimTranscript]);
 
   // Fetch question data
   useEffect(() => {
@@ -360,7 +367,7 @@ export default function QuestionPracticePage({
                   </CardHeader>
                   <CardContent>
                     <div className="prose prose-sm dark:prose-invert max-w-none">
-                      <ReactMarkdown>{state.reason_not_full}</ReactMarkdown>
+                      <MarkdownContent content={state.reason_not_full} />
                     </div>
                   </CardContent>
                 </Card>
@@ -398,9 +405,7 @@ export default function QuestionPracticePage({
             {showAnswer && (
               <CardContent>
                 <div className="prose prose-sm dark:prose-invert max-w-none">
-                  <ReactMarkdown rehypePlugins={[rehypeRaw]}>
-                    {question.standard_answer || "暂无标准答案"}
-                  </ReactMarkdown>
+                  <MarkdownContent content={question.standard_answer || "暂无标准答案"} />
                 </div>
               </CardContent>
             )}
