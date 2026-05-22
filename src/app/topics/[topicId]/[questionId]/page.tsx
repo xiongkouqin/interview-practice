@@ -18,6 +18,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import { toast } from "sonner";
+import { VoiceRecorder } from "@/components/voice/VoiceRecorder";
+import { VoicePlayer } from "@/components/voice/VoicePlayer";
+import { useVoiceRecognition } from "@/hooks/useVoiceRecognition";
+import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import type { QuestionWithState, QuestionState } from "@/types";
 
 export default function QuestionPracticePage({
@@ -36,6 +40,22 @@ export default function QuestionPracticePage({
 
   const questionId = parseInt(params.questionId);
   const topicId = parseInt(params.topicId);
+
+  // Voice hooks
+  const voice = useVoiceRecognition();
+  const tts = useSpeechSynthesis();
+
+  // Sync voice transcript to answer text
+  useEffect(() => {
+    if (voice.transcript) {
+      setAnswerText((prev) => {
+        const base = prev ? prev + "\n" : "";
+        return base + voice.transcript;
+      });
+      voice.resetTranscript();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voice.transcript]);
 
   // Fetch question data
   useEffect(() => {
@@ -254,17 +274,34 @@ export default function QuestionPracticePage({
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <MessageSquare className="w-4 h-4" />
-                你的回答
-              </CardTitle>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4" />
+                  你的回答
+                </CardTitle>
+                <VoiceRecorder
+                  isListening={voice.isListening}
+                  isSupported={voice.isSupported}
+                  onStart={voice.startListening}
+                  onStop={voice.stopListening}
+                />
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <Textarea
-                placeholder="在这里输入你的回答..."
-                value={answerText}
+                placeholder={
+                  voice.isListening
+                    ? "正在收听... 请说话..."
+                    : "在这里输入你的回答，或点击麦克风按钮使用语音输入"
+                }
+                value={
+                  voice.isListening
+                    ? answerText + (voice.interimTranscript ? "\n" + voice.interimTranscript : "")
+                    : answerText
+                }
                 onChange={(e) => setAnswerText(e.target.value)}
                 className="min-h-[200px]"
+                disabled={voice.isListening}
               />
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">
@@ -303,10 +340,20 @@ export default function QuestionPracticePage({
               >
                 <Card className="border-amber-200 dark:border-amber-800">
                   <CardHeader>
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-500" />
-                      AI 评估反馈
-                    </CardTitle>
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-base flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-amber-500" />
+                        AI 评估反馈
+                      </CardTitle>
+                      <VoicePlayer
+                        isSpeaking={tts.isSpeaking}
+                        isSupported={tts.isSupported}
+                        text={state.reason_not_full}
+                        onSpeak={tts.speak}
+                        onStop={tts.stop}
+                        label="朗读反馈"
+                      />
+                    </div>
                   </CardHeader>
                   <CardContent>
                     <div className="prose prose-sm dark:prose-invert max-w-none">
