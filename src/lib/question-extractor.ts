@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import type { Element } from "domhandler";
+import TurndownService from "turndown";
 
 export interface QAPair {
   questionNumber: number;
@@ -11,6 +12,42 @@ export interface ExtractionResult {
   topicName: string;
   questions: QAPair[];
 }
+
+// Shared Turndown instance for HTML-to-Markdown conversion
+const turndown = new TurndownService({
+  headingStyle: "atx",
+  codeBlockStyle: "fenced",
+  bulletListMarker: "-",
+});
+
+// Custom rule: strip syntax-highlighted code blocks to plain pre/code
+turndown.addRule("shikiCodeBlock", {
+  filter: (node) => {
+    if (node.nodeName === "PRE") {
+      return node.classList.contains("shiki") || node.querySelector(".line") !== null;
+    }
+    return false;
+  },
+  replacement: (content, node) => {
+    // Extract plain text from syntax-highlighted spans
+    const el = node as HTMLElement;
+    const codeText = el.textContent || "";
+    const lang = el.getAttribute("data-ext") || "";
+    return `\n\n\`\`\`${lang}\n${codeText.trim()}\n\`\`\`\n\n`;
+  },
+});
+
+// Custom rule: clean up figures (remove images, keep captions)
+turndown.addRule("figures", {
+  filter: "figure",
+  replacement: (content, node) => {
+    const figcaption = (node as HTMLElement).querySelector("figcaption");
+    if (figcaption && figcaption.textContent?.trim()) {
+      return `\n> ${figcaption.textContent.trim()}\n\n`;
+    }
+    return "";
+  },
+});
 
 /**
  * Extract interview Q&A pairs from decoded HTML.
@@ -136,31 +173,54 @@ function extractTopicName(title: string): string {
 }
 
 /**
- * Clean extracted answer HTML:
- * - Remove unnecessary tags (nav, footer, etc.)
- * - Preserve code blocks, lists, paragraphs
- * - Remove images
+ * Clean extracted answer HTML and convert to Markdown:
+ * - Strip syntax highlighting from code blocks (keep plain code)
+ * - Remove images, SVGs, navigation links
+ * - Convert to clean Markdown for display
  */
 function cleanAnswerHtml(html: string): string {
   const $answer = cheerio.load(`<div>${html}</div>`);
 
-  // Remove navigation elements and images
-  $answer("img, svg, iframe, script, style, noscript").remove();
+  // Remove images, SVGs, iframes, scripts, videos, audio
+  $answer("img, svg, iframe, script, style, noscript, video, audio").remove();
+
+  // Remove copy-code buttons and other UI chrome
+  $answer(".vp-copy-code-button, button[aria-label]").remove();
+
+  // Remove header anchor links (keep text)
+  $answer("a.header-anchor").remove();
+
+  // Remove internal navigation links
   $answer("a").each((_, el) => {
-    // Keep link text, remove href
-    const text = $answer(el).text();
-    $answer(el).replaceWith(text);
+    const href = $answer(el).attr("href") || "";
+    if (href.includes("#") || href.includes("javabetter") || href.includes("paicoding")) {
+      const text = $answer(el).text();
+      if (text.trim()) {
+        $answer(el).replaceWith(text);
+      } else {
+        $answer(el).remove();
+      }
+    }
   });
 
-  // Remove empty elements
+  // Strip empty elements
   $answer("p, div, span").each((_, el) => {
-    const text = $answer(el).text().trim();
-    if (!text && $answer(el).find("img, svg, iframe").length === 0) {
+    if (!$answer(el).text().trim() && $answer(el).find("img, pre, code, table").length === 0) {
       $answer(el).remove();
     }
   });
 
-  return $answer("div").html() || "";
+  const cleanedHtml = $answer("div").html() || "";
+
+  if (cleanedHtml.trim()) {
+    try {
+      return turndown.turndown(cleanedHtml);
+    } catch {
+      return cleanedHtml;
+    }
+  }
+
+  return cleanedHtml;
 }
 
 /**
