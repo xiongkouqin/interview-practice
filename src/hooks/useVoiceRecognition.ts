@@ -21,7 +21,6 @@ export function useVoiceRecognition(): UseVoiceRecognitionReturn {
   const [interimTranscript, setInterimTranscript] = useState("");
   const [error, setError] = useState("");
   const [isSupported, setIsSupported] = useState(false);
-  const [useServerMode, setUseServerMode] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -32,19 +31,10 @@ export function useVoiceRecognition(): UseVoiceRecognitionReturn {
     const hasMediaRecorder =
       typeof window !== "undefined" &&
       "MediaRecorder" in window &&
-      typeof navigator !== "undefined";
+      typeof navigator !== "undefined" &&
+      "mediaDevices" in navigator;
 
     setIsSupported(hasMediaRecorder);
-  }, []);
-
-  // Check server availability: try POST with empty body to check if endpoint responds
-  useEffect(() => {
-    fetch("/api/voice/transcribe", { method: "POST" })
-      .then((res) => {
-        // 400 = no file, 503 = no API key, both mean the endpoint is reachable
-        setUseServerMode(res.status === 400 || res.status === 503);
-      })
-      .catch(() => setUseServerMode(false));
   }, []);
 
   const startListening = useCallback(async () => {
@@ -93,31 +83,27 @@ export function useVoiceRecognition(): UseVoiceRecognitionReturn {
         const audioBlob = new Blob(chunksRef.current, { type: mimeType });
         chunksRef.current = [];
 
-        // Attempt server transcription
-        if (useServerMode) {
-          setIsProcessing(true);
-          try {
-            const formData = new FormData();
-            formData.append("audio", audioBlob, "recording.webm");
+        // Send to server for transcription
+        setIsProcessing(true);
+        try {
+          const formData = new FormData();
+          formData.append("audio", audioBlob, "recording.webm");
 
-            const res = await fetch("/api/voice/transcribe", {
-              method: "POST",
-              body: formData,
-            });
+          const res = await fetch("/api/voice/transcribe", {
+            method: "POST",
+            body: formData,
+          });
 
-            const data = await res.json();
-            if (res.ok && data.text) {
-              setTranscript(data.text);
-            } else {
-              setError(data.error || "转写失败，请重试");
-            }
-          } catch {
-            setError("转写请求失败，请检查网络");
+          const data = await res.json();
+          if (res.ok && data.text) {
+            setTranscript(data.text);
+          } else {
+            setError(data.error || "转写失败");
           }
-          setIsProcessing(false);
-        } else {
-          setError("语音转写服务不可用");
+        } catch {
+          setError("转写请求失败，请检查网络");
         }
+        setIsProcessing(false);
       };
 
       recorder.onerror = () => {
@@ -132,7 +118,7 @@ export function useVoiceRecognition(): UseVoiceRecognitionReturn {
       setError("无法访问麦克风，请检查浏览器权限");
       setIsListening(false);
     }
-  }, [useServerMode]);
+  }, []);
 
   const stopListening = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
