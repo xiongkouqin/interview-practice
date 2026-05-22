@@ -282,6 +282,8 @@ export default function QuestionPracticePage({
                 <VoiceRecorder
                   isListening={voice.isListening}
                   isSupported={voice.isSupported}
+                  isProcessing={voice.isProcessing}
+                  error={voice.error}
                   onStart={voice.startListening}
                   onStop={voice.stopListening}
                 />

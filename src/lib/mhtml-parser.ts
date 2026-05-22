@@ -85,7 +85,10 @@ function parsePart(rawPart: string): MhtmlPart | null {
 
   let content: string;
   if (contentEncoding.toLowerCase().includes("quoted-printable")) {
-    content = decodeQuotedPrintable(body);
+    const decoded = decodeQuotedPrintable(body);
+    // quoted-printable decodes byte values into a latin1 string;
+    // re-encode to get proper UTF-8 output
+    content = Buffer.from(decoded, "latin1").toString("utf-8");
   } else if (contentEncoding.toLowerCase().includes("base64")) {
     try {
       content = Buffer.from(body.trim(), "base64").toString("utf-8");

@@ -49,7 +49,7 @@ export async function POST(
     );
 
     const stream = await client.messages.create({
-      model: "claude-sonnet-4-6",
+      model: "deepseek-v4-flash",
       max_tokens: 1024,
       system: EVALUATION_SYSTEM_PROMPT,
       messages: [{ role: "user", content: userMessage }],

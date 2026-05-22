@@ -183,7 +183,7 @@ export async function aiExtractQuestions(
       : htmlContent;
 
   const response = await client.messages.create({
-    model: "claude-sonnet-4-6",
+    model: "deepseek-v4-flash",
     max_tokens: 4096,
     system:
       "You are an HTML Q&A extractor. Extract all interview question-answer pairs from the provided HTML content. Return ONLY a JSON object with keys: topicName (string) and questions (array of {questionNumber, questionText, answerHtml}).",
