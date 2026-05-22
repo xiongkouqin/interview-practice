@@ -1,13 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-/**
- * Transcribe audio using a configurable STT API.
- * Supports OpenAI Whisper API format by default.
- *
- * Configure via .env.local:
- *   STT_API_KEY=sk-xxx (defaults to ANTHROPIC_API_KEY if unset)
- *   STT_BASE_URL=https://api.openai.com/v1 (OpenAI Whisper endpoint)
- */
 export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
@@ -31,26 +23,65 @@ export async function POST(request: NextRequest) {
     const baseUrl =
       process.env.STT_BASE_URL || "https://api.openai.com/v1";
 
-    // Send to STT API (OpenAI Whisper format)
-    const sttFormData = new FormData();
-    sttFormData.append("file", audioFile, "audio.webm");
-    sttFormData.append("model", "whisper-1");
-    sttFormData.append("language", "zh");
-    sttFormData.append("response_format", "json");
+    // Read audio bytes from the uploaded file
+    const audioBuffer = Buffer.from(await audioFile.arrayBuffer());
+
+    // Build multipart/form-data body manually to avoid Node.js fetch issues
+    const boundary = `----FormBoundary${Date.now()}`;
+    const crlf = "\r\n";
+
+    const header = [
+      `--${boundary}`,
+      `Content-Disposition: form-data; name="file"; filename="recording.webm"`,
+      `Content-Type: ${audioFile.type || "audio/webm"}`,
+      "",
+      "",
+    ].join(crlf);
+
+    const footer = `${crlf}--${boundary}--${crlf}`;
+
+    const modelPart = [
+      `--${boundary}`,
+      `Content-Disposition: form-data; name="model"`,
+      "",
+      "whisper-1",
+    ].join(crlf);
+
+    const languagePart = [
+      `--${boundary}`,
+      `Content-Disposition: form-data; name="language"`,
+      "",
+      "zh",
+    ].join(crlf);
+
+    const responseFormatPart = [
+      `--${boundary}`,
+      `Content-Disposition: form-data; name="response_format"`,
+      "",
+      "json",
+    ].join(crlf);
+
+    const bodyParts = [header, audioBuffer, modelPart, languagePart, responseFormatPart, footer];
+    const bodyBuffer = Buffer.concat(
+      bodyParts.map((p) =>
+        typeof p === "string" ? Buffer.from(p, "utf-8") : p
+      )
+    );
 
     const response = await fetch(`${baseUrl}/audio/transcriptions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
+        "Content-Type": `multipart/form-data; boundary=${boundary}`,
       },
-      body: sttFormData,
+      body: bodyBuffer,
     });
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error("STT API error:", response.status, errorText);
+      console.error("STT API error:", response.status, errorText.slice(0, 300));
       return NextResponse.json(
-        { error: `语音转写失败 (${response.status})` },
+        { error: `转写失败 (${response.status}): ${errorText.slice(0, 200)}` },
         { status: 502 }
       );
     }
@@ -59,8 +90,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ text: data.text || "" });
   } catch (error) {
     console.error("Transcription error:", error);
+    const message = error instanceof Error ? error.message : "语音转写服务异常";
     return NextResponse.json(
-      { error: "语音转写服务异常" },
+      { error: message },
       { status: 500 }
     );
   }

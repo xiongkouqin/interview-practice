@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from "react-markdown";
+import rehypeRaw from "rehype-raw";
 import { toast } from "sonner";
 import { VoiceRecorder } from "@/components/voice/VoiceRecorder";
 import { VoicePlayer } from "@/components/voice/VoicePlayer";
@@ -397,7 +398,7 @@ export default function QuestionPracticePage({
             {showAnswer && (
               <CardContent>
                 <div className="prose prose-sm dark:prose-invert max-w-none">
-                  <ReactMarkdown>
+                  <ReactMarkdown rehypePlugins={[rehypeRaw]}>
                     {question.standard_answer || "暂无标准答案"}
                   </ReactMarkdown>
                 </div>
