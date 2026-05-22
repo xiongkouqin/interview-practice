@@ -26,11 +26,18 @@ export function parseMhtml(buffer: Buffer): MhtmlPart[] {
 }
 
 /**
+ * Unfold multi-line headers (continuation lines starting with whitespace).
+ */
+function unfoldHeaders(raw: string): string {
+  return raw.replace(/\n[\t ]+/g, " ").replace(/\r\n[\t ]+/g, " ");
+}
+
+/**
  * Extract the multipart boundary from the Content-Type header.
  */
 function extractBoundary(raw: string): string | null {
-  // Match boundary in headers (case-insensitive)
-  const match = raw.match(/boundary\s*=\s*"?([^"\r\n;]+)"?/i);
+  const unfolded = unfoldHeaders(raw);
+  const match = unfolded.match(/boundary\s*=\s*"?([^"\r\n;]+)"?/i);
   if (match) return match[1].trim();
   return null;
 }
@@ -59,11 +66,17 @@ function splitByBoundary(raw: string, boundary: string): string[] {
  * Parse a single MIME part, extracting headers and decoding content.
  */
 function parsePart(rawPart: string): MhtmlPart | null {
-  const headerEnd = rawPart.indexOf("\n\n");
+  // Handle both \n\n and \r\n\r\n header separators
+  let headerEnd = rawPart.indexOf("\r\n\r\n");
+  if (headerEnd === -1) {
+    headerEnd = rawPart.indexOf("\n\n");
+  }
   if (headerEnd === -1) return null;
 
+  const bodyStart = headerEnd + (rawPart.slice(headerEnd, headerEnd + 4) === "\r\n\r\n" ? 4 : 2);
+
   const headers = rawPart.slice(0, headerEnd);
-  const body = rawPart.slice(headerEnd + 2);
+  const body = rawPart.slice(bodyStart);
 
   const contentType = extractHeader(headers, "content-type") || "";
   const contentLocation = extractHeader(headers, "content-location") || "";
@@ -89,12 +102,11 @@ function parsePart(rawPart: string): MhtmlPart | null {
 /**
  * Extract a header value from headers block (case-insensitive).
  */
-function extractHeader(headers: string, name: string): string | null {
+function extractHeader(headersBlock: string, name: string): string | null {
+  const unfolded = unfoldHeaders(headersBlock);
   const regex = new RegExp(`^${name}\\s*:\\s*(.+)$`, "im");
-  const match = headers.match(regex);
-  if (!match) return null;
-  // Unfold continuation lines (lines starting with whitespace)
-  return match[1].replace(/\s+/g, " ").trim();
+  const match = unfolded.match(regex);
+  return match ? match[1].trim() : null;
 }
 
 /**
